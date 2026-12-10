@@ -20,7 +20,9 @@ Before running:
 - Have `proton-cachyos` installed in `~/.local/share/Steam/compatibilitytools.d/` before running `build-proton-znver5`.
 
 Install:
-  sudo ./install.sh
+```bash
+sudo ./install.sh
+```
 
 Post-install:
 - Edit `/etc/native-toolchain.conf` if you want custom GPU power limits or clock offsets (defaults are conservative), then run `sudo systemctl restart nvidia-power-limit.service`.
@@ -33,6 +35,8 @@ Usage:
 - Build custom Proton DLLs: `build-proton-znver5` (or `build-proton-znver5 --master` for latest git HEAD)
 
 Uninstall:
-  sudo ./uninstall.sh
+```bash
+sudo ./uninstall.sh
+```
 
 Note: Compile times vary depending on CPU core count, storage speed, and ccache state (first builds take noticeably longer than incremental rebuilds).
