@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+COMPAT_DIR="$HOME/.local/share/Steam/compatibilitytools.d"
+TARGET_PROTON="$COMPAT_DIR/Proton-znver5"
+BUILD_DIR="/tmp/znver5-wine-build"
+KEYRING_DIR="/tmp/znver5-gpg"
+BUILD_PKGS=(mingw-w64 mingw-w64-tools glslang-tools)
+
+GH_HOST="github.com"
+DXVK_REPO="doitsujin/dxvk.git"
+DXVK_LL_REPO="netborg-afps/dxvk-low-latency.git"
+VKD3D_REPO="HansKristian-Work/vkd3d-proton.git"
+VKD3D_LL_REPO="netborg-afps/vkd3d-low-latency.git"
+
+USE_MASTER=0
+BASE_ARG=""
+for arg in "$@"; do
+    if [[ "$arg" == "--master" ]]; then
+        USE_MASTER=1
+    else
+        BASE_ARG="$arg"
+    fi
+done
+
+if [[ -n "$BASE_ARG" ]]; then
+    if [[ -d "$BASE_ARG" ]]; then
+        BASE_PROTON="$(realpath "$BASE_ARG")"
+    elif [[ -d "$COMPAT_DIR/$BASE_ARG" ]]; then
+        BASE_PROTON="$COMPAT_DIR/$BASE_ARG"
+    else
+        echo "Error: Proton directory not found: $BASE_ARG"
+        exit 1
+    fi
+else
+    BASE_PROTON=$(find "$COMPAT_DIR" -maxdepth 1 -mindepth 1 -type d -name "proton-cachyos-*" | sort -V | tail -n 1)
+    if [[ -z "$BASE_PROTON" || ! -d "$BASE_PROTON" ]]; then
+        echo "Error: No proton-cachyos-* directory found in $COMPAT_DIR"
+        echo "Usage: build-proton-znver5 [--master] [proton-folder-name-or-path]"
+        exit 1
+    fi
+fi
+
+BASE_NAME="$(basename "$BASE_PROTON")"
+BUILD_TAG="proton-cachyos-11.0-$(date +%Y%m%d)-slr-znver5"
+echo "Base Proton: $BASE_NAME"
+echo "Target Output: $TARGET_PROTON ($BUILD_TAG)"
+
+cleanup() {
+    echo "Cleaning up build directories and purging temporary DLL build tools"
+    rm -rf "$BUILD_DIR" "$KEYRING_DIR"
+    sudo apt-get purge -y "${BUILD_PKGS[@]}" >/dev/null 2>&1 || true
+    sudo apt-get autoremove -y >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+echo "Fetching maintainer GPG keys"
+rm -rf "$KEYRING_DIR"
+mkdir -p "$KEYRING_DIR"
+chmod 700 "$KEYRING_DIR"
+for user in web-flow doitsujin HansKristian-Work netborg-afps; do
+    curl -fsSL "https://${GH_HOST}/${user}.gpg" | gpg --homedir "$KEYRING_DIR" --batch --import >/dev/null 2>&1 || true
+done
+
+verify_repo() {
+    local repo_dir="$1"
+    local label="$2"
+    cd "$repo_dir"
+    if [[ "$USE_MASTER" -eq 0 ]]; then
+        git fetch --tags --depth 1 >/dev/null 2>&1 || true
+        LATEST_TAG=$(git tag --sort=-creatordate | head -n 1)
+        if [[ -n "$LATEST_TAG" ]]; then
+            git checkout -q "$LATEST_TAG"
+            git submodule update --init --recursive --depth 1 >/dev/null 2>&1
+            if GNUPGHOME="$KEYRING_DIR" git verify-tag "$LATEST_TAG" >/dev/null 2>&1; then
+                echo "[GPG VERIFIED] $label release tag $LATEST_TAG"
+                return 0
+            elif GNUPGHOME="$KEYRING_DIR" git verify-commit HEAD >/dev/null 2>&1; then
+                echo "[GPG VERIFIED] $label commit at tag $LATEST_TAG"
+                return 0
+            fi
+        fi
+    fi
+    if GNUPGHOME="$KEYRING_DIR" git verify-commit HEAD >/dev/null 2>&1; then
+        echo "[GPG VERIFIED] $label HEAD ($(git rev-parse --short HEAD))"
+    else
+        echo "[TLS VERIFIED] $label HEAD ($(git rev-parse --short HEAD)) — unsigned upstream commit"
+    fi
+}
+
+echo "Installing temporary DLL cross-build tools"
+sudo apt-get update
+sudo apt-get install -y "${BUILD_PKGS[@]}"
+
+sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+sudo update-alternatives --set i686-w64-mingw32-gcc /usr/bin/i686-w64-mingw32-gcc-posix
+sudo update-alternatives --set i686-w64-mingw32-g++ /usr/bin/i686-w64-mingw32-g++-posix
+
+rm -rf "$BUILD_DIR" "$TARGET_PROTON"
+mkdir -p "$BUILD_DIR"
+cp -a "$BASE_PROTON" "$TARGET_PROTON"
+
+sed -i "s/${BASE_NAME}/Proton-znver5/g" "$TARGET_PROTON/compatibilitytool.vdf"
+cp -f "$BASE_PROTON/version" "$TARGET_PROTON/version"
+sed -i "s/CURRENT_PREFIX_VERSION=\"[^\"]*\"/CURRENT_PREFIX_VERSION=\"${BUILD_TAG}\"/" "$TARGET_PROTON/proton"
+
+# Upstream DXVK
+echo "Building DXVK (-march=znver5 -mno-avx -O3 -flto=auto)..."
+cd "$BUILD_DIR"
+git clone --depth 1 --recursive "https://${GH_HOST}/${DXVK_REPO}" dxvk
+verify_repo "$BUILD_DIR/dxvk" "DXVK"
+cd "$BUILD_DIR/dxvk"
+CFLAGS="-march=znver5 -mno-avx -O3 -flto=auto" \
+CXXFLAGS="-march=znver5 -mno-avx -O3 -flto=auto" \
+LDFLAGS="-march=znver5 -mno-avx -O3 -flto=auto" \
+./package-release.sh znver5 "$BUILD_DIR/dxvk-out" --no-package
+
+for dest in "$TARGET_PROTON/files/lib/wine/dxvk/x86_64-windows" "$TARGET_PROTON/files/lib/wine/x86_64-windows"; do
+    [[ -d "$dest" ]] && cp -f "$BUILD_DIR/dxvk-out/dxvk-znver5/x64/"*.dll "$dest/"
+done
+for dest in "$TARGET_PROTON/files/lib/wine/dxvk/i386-windows" "$TARGET_PROTON/files/lib/wine/i386-windows"; do
+    [[ -d "$dest" ]] && cp -f "$BUILD_DIR/dxvk-out/dxvk-znver5/x32/"*.dll "$dest/"
+done
+
+# DXVK Low-Latency (netborg-afps)
+echo "Building DXVK Low-Latency (-march=znver5 -mno-avx -O3 -flto=auto)..."
+cd "$BUILD_DIR"
+git clone --depth 1 --recursive "https://${GH_HOST}/${DXVK_LL_REPO}" dxvk-low-latency
+verify_repo "$BUILD_DIR/dxvk-low-latency" "DXVK-Low-Latency"
+cd "$BUILD_DIR/dxvk-low-latency"
+CFLAGS="-march=znver5 -mno-avx -O3 -flto=auto" \
+CXXFLAGS="-march=znver5 -mno-avx -O3 -flto=auto" \
+LDFLAGS="-march=znver5 -mno-avx -O3 -flto=auto" \
+./package-release.sh znver5 "$BUILD_DIR/dxvk-ll-out" --no-package
+
+[[ -d "$TARGET_PROTON/files/lib/wine/dxvk-low-latency/x86_64-windows" ]] && \
+    cp -f "$BUILD_DIR/dxvk-ll-out/dxvk-znver5/x64/"*.dll "$TARGET_PROTON/files/lib/wine/dxvk-low-latency/x86_64-windows/"
+[[ -d "$TARGET_PROTON/files/lib/wine/dxvk-low-latency/i386-windows" ]] && \
+    cp -f "$BUILD_DIR/dxvk-ll-out/dxvk-znver5/x32/"*.dll "$TARGET_PROTON/files/lib/wine/dxvk-low-latency/i386-windows/"
+
+# Upstream VKD3D-Proton
+echo "Building VKD3D-Proton (-march=znver5 -O3)..."
+cd "$BUILD_DIR"
+git clone --depth 1 --recursive "https://${GH_HOST}/${VKD3D_REPO}" vkd3d-proton
+verify_repo "$BUILD_DIR/vkd3d-proton" "VKD3D-Proton"
+cd "$BUILD_DIR/vkd3d-proton"
+CFLAGS="-march=znver5 -O3" \
+CXXFLAGS="-march=znver5 -O3" \
+LDFLAGS="-march=znver5 -O3" \
+./package-release.sh znver5 "$BUILD_DIR/vkd3d-out" --no-package
+
+for dest in "$TARGET_PROTON/files/lib/wine/vkd3d-proton/x86_64-windows" "$TARGET_PROTON/files/lib/wine/x86_64-windows"; do
+    [[ -d "$dest" ]] && cp -f "$BUILD_DIR/vkd3d-out/vkd3d-proton-znver5/x64/"*.dll "$dest/"
+done
+for dest in "$TARGET_PROTON/files/lib/wine/vkd3d-proton/i386-windows" "$TARGET_PROTON/files/lib/wine/i386-windows"; do
+    [[ -d "$dest" ]] && cp -f "$BUILD_DIR/vkd3d-out/vkd3d-proton-znver5/x86/"*.dll "$dest/"
+done
+
+# VKD3D Low-Latency (netborg-afps)
+echo "Building VKD3D Low-Latency (-march=znver5 -O3)..."
+cd "$BUILD_DIR"
+git clone --depth 1 --recursive "https://${GH_HOST}/${VKD3D_LL_REPO}" vkd3d-low-latency
+verify_repo "$BUILD_DIR/vkd3d-low-latency" "VKD3D-Low-Latency"
+cd "$BUILD_DIR/vkd3d-low-latency"
+CFLAGS="-march=znver5 -O3" \
+CXXFLAGS="-march=znver5 -O3" \
+LDFLAGS="-march=znver5 -O3" \
+./package-release.sh znver5 "$BUILD_DIR/vkd3d-ll-out" --no-package
+
+[[ -d "$TARGET_PROTON/files/lib/wine/vkd3d-low-latency/x86_64-windows" ]] && \
+    cp -f "$BUILD_DIR/vkd3d-ll-out/vkd3d-proton-znver5/x64/"*.dll "$TARGET_PROTON/files/lib/wine/vkd3d-low-latency/x86_64-windows/"
+[[ -d "$TARGET_PROTON/files/lib/wine/vkd3d-low-latency/i386-windows" ]] && \
+    cp -f "$BUILD_DIR/vkd3d-ll-out/vkd3d-proton-znver5/x86/"*.dll "$TARGET_PROTON/files/lib/wine/vkd3d-low-latency/i386-windows/"
+
+echo "Build complete: $BUILD_TAG updated from $BASE_NAME"

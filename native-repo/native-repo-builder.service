@@ -1,0 +1,12 @@
+[Unit]
+Description=Compile -march=native packages for local APT repository
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=10
+IOWeight=10
+AllowedCPUs=8-15
+ExecStart=/usr/local/sbin/build-native-repo.sh

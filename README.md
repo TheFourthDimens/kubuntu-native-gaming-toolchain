@@ -1,0 +1,38 @@
+kubuntu-native-gaming-toolchain
+=============================
+
+Personal scripts and systemd units for running a custom CachyOS/BORE `-march=native` kernel, native `-march=native` core libraries, a custom `Proton-znver5` build (based on `proton-cachyos`), and persistent NVIDIA power/clock settings on Kubuntu.
+
+Tested on:
+- Kubuntu 26.10 (UEFI Secure Boot + AppArmor enabled)
+- AMD Ryzen 7 9700X (`znver5`)
+- NVIDIA RTX 4070 Ti SUPER
+
+Layout:
+- `kernel/` - Fetches matching kernel.org + BORE scheduler patches, verifies PGP tags/signatures, builds with `CONFIG_X86_NATIVE_CPU=y` (`-march=native`), tests NVIDIA DKMS compilation in a temp dir, signs `vmlinuz` with a local MOK key, and publishes `.deb` packages to `/var/local/kernel-repo`.
+- `native-repo/` - Background systemd service triggered by `apt` that rebuilds `libzstd`, `zlib`, `lz4`, and `openssl` (`amd64` + `i386`) with `-march=native -O3` into `/var/local/native-repo`. Includes `native-build-watch` to monitor progress.
+- `proton/` - Takes an installed `proton-cachyos-*` folder in `~/.local/share/Steam/compatibilitytools.d/` and rebuilds `dxvk`, `vkd3d-proton`, and `netborg-afps` low-latency DLLs via `mingw-w64` into `Proton-znver5` (edit `-march=znver5` in `build-proton-znver5` if building for another CPU architecture).
+- `gpu-tuning/` - Systemd oneshot service (`nvidia-power-limit.service`) that sets persistence mode, power limit, clock bounds, and NVML offsets on boot via `/etc/native-toolchain.conf`.
+
+Before running:
+- Edit `AllowedCPUs` in `native-repo/native-repo-builder.service` to match your CPU cores/threads.
+- Plug in any USB peripherals, controllers, webcams, or external drives before building the kernel (`make localmodconfig` disables modules for unplugged devices beyond the pinned generic class-compliant USB Audio/MIDI, HID/VR, Bluetooth, KVM, and LUKS2/NVMe drivers).
+- Have `proton-cachyos` installed in `~/.local/share/Steam/compatibilitytools.d/` before running `build-proton-znver5`.
+
+Install:
+  sudo ./install.sh
+
+Post-install:
+- Edit `/etc/native-toolchain.conf` if you want custom GPU power limits or clock offsets (defaults are conservative), then run `sudo systemctl restart nvidia-power-limit.service`.
+- Keep the stock Ubuntu kernel (`linux-generic`) installed and updated alongside the custom kernel as a fallback in GRUB.
+- If Secure Boot is enabled, enroll `/etc/kernel/mok/kernel-mok.der` with `mokutil --import /etc/kernel/mok/kernel-mok.der` and reboot (if a BIOS update or CMOS reset clears UEFI MOK keys, boot the stock Ubuntu kernel and re-run `mokutil --import /etc/kernel/mok/kernel-mok.der`).
+
+Usage:
+- Update kernel & native libraries: `sudo apt update && sudo apt upgrade` (hooks automatically check for new kernels/BORE patches and trigger background `-march=native` library rebuilds; for the initial kernel build, run `sudo /usr/local/sbin/build-local-kernel-repo.sh` once)
+- Watch background native library builds: `native-build-watch`
+- Build custom Proton DLLs: `build-proton-znver5` (or `build-proton-znver5 --master` for latest git HEAD)
+
+Uninstall:
+  sudo ./uninstall.sh
+
+Note: Compile times vary depending on CPU core count, storage speed, and ccache state (first builds take noticeably longer than incremental rebuilds).

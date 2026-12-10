@@ -1,0 +1,13 @@
+#!/bin/bash
+set -e
+KVER="$1"
+KIMG="/boot/vmlinuz-${KVER}"
+MOK_PRIV="/etc/kernel/mok/kernel-mok.priv"
+MOK_PEM="/etc/kernel/mok/kernel-mok.pem"
+
+if [[ "$KVER" == *"cachy-znver5"* ]] && [[ -f "$KIMG" ]] && [[ -f "$MOK_PRIV" ]] && [[ -f "$MOK_PEM" ]]; then
+  while sbverify --list "$KIMG" 2>/dev/null | grep -q "^signature "; do
+    sbattach --remove "$KIMG" >/dev/null 2>&1 || break
+  done
+  sbsign --key "$MOK_PRIV" --cert "$MOK_PEM" --output "$KIMG" "$KIMG"
+fi

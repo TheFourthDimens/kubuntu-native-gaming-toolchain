@@ -1,0 +1,14 @@
+*.priv
+*.pem
+*.key
+*.der
+*.gpg
+*.deb
+*.buildinfo
+*.changes
+Packages*
+Release*
+InRelease
+local-kernel-repo-state
+*.swp
+*~
