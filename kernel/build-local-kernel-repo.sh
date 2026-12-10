@@ -1,0 +1,247 @@
+#!/bin/bash
+set -euo pipefail
+umask 0022
+
+REPO_DIR="/var/local/kernel-repo"
+WORK_DIR="/var/cache/custom-kernel-build"
+PATCH_REPO="$WORK_DIR/kernel-patches"
+STATE_FILE="/var/lib/local-kernel-repo-state"
+KEYRING="/etc/kernel-signing-keys.gpg"
+LOCAL_SUFFIX="-cachy-znver5"
+META_PKG="linux-custom-cachy-znver5"
+
+PROTO="https://"
+CACHY_REPO="https://"$(printf "%s/%s/%s" "github.com" "firelzrd" "bore-scheduler.git")
+RELEASES_JSON="${PROTO}www.kernel.org/releases.json"
+TORVALDS_GIT="${PROTO}git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git"
+CDN_BASE="${PROTO}cdn.kernel.org/pub/linux/kernel"
+
+NVIDIA_DKMS_VER=$(dkms status 2>/dev/null | awk -F"[,:/ ]+" '/^nvidia/ {print $1"/"$2; exit}' || true)
+
+echo "Starting custom kernel build check..."
+mkdir -p "$WORK_DIR" "$REPO_DIR"
+chmod 700 "$WORK_DIR"
+cd "$WORK_DIR"
+
+# Sync CachyOS kernel-patches over TLS with strict object integrity checks
+if [[ ! -d "$PATCH_REPO" ]]; then
+  git clone --depth 1 -c transfer.fsckObjects=true "$CACHY_REPO" "$PATCH_REPO"
+else
+  git -C "$PATCH_REPO" fetch --depth 1 origin
+  git -C "$PATCH_REPO" reset --hard FETCH_HEAD
+fi
+
+TARGET_SERIES=$(find "$PATCH_REPO/patches/${1:-stable}" "$PATCH_REPO/patches/${1:-testing}" -maxdepth 1 -name '0001-linux*-bore-*.patch' -printf '%f\n' | sed -E 's/^0001-linux([0-9]+\.[0-9]+).*/\1/' | sort -V | tail -n 1)
+PATCH_COMMIT=$(git -C "$PATCH_REPO" rev-parse --short HEAD)
+
+# Query kernel.org releases.json over HTTPS for the matching version
+LATEST_VER=$(curl -fsSL --proto '=https' --tlsv1.2 "$RELEASES_JSON" | python3 -c "
+import sys, json
+series = '$TARGET_SERIES'
+releases = json.load(sys.stdin)['releases']
+matches = [r['version'] for r in releases if r['version'] == series or r['version'].startswith(series + '.') or r['version'].startswith(series + '-rc')]
+print(next(iter(matches), ''))
+")
+
+if [[ -z "$LATEST_VER" ]]; then
+  echo "No matching kernel.org release found yet for CachyOS series $TARGET_SERIES."
+  exit 0
+fi
+
+BUILD_ID="${LATEST_VER}+cachy-${PATCH_COMMIT}"
+if [[ -f "$STATE_FILE" ]] && grep -qx "$BUILD_ID" "$STATE_FILE"; then
+  echo "Repository already contains validated build $BUILD_ID."
+  exit 0
+fi
+
+echo "Fetching and verifying cryptographic signatures for $BUILD_ID..."
+rm -rf "${WORK_DIR:?}/linux-"* "${WORK_DIR:?}/"*.deb "${WORK_DIR:?}/"*.tar* "${WORK_DIR:?}/meta-build"
+
+# Download and cryptographically verify kernel source against kernel.org PGP keys
+if [[ "$LATEST_VER" == *"-rc"* ]]; then
+  mkdir -p "linux-${LATEST_VER}" && cd "linux-${LATEST_VER}"
+  git init -q
+  git config transfer.fsckObjects true
+  git fetch -q --depth 1 "$TORVALDS_GIT" "refs/tags/v${LATEST_VER}:refs/tags/v${LATEST_VER}"
+  git checkout -q "tags/v${LATEST_VER}"
+
+  TMP_GNUPG=$(mktemp -d)
+  chmod 700 "$TMP_GNUPG"
+  GNUPGHOME="$TMP_GNUPG" gpg --batch --import "$KEYRING" >/dev/null 2>&1
+  GNUPGHOME="$TMP_GNUPG" gpg --batch --passphrase '' --quick-generate-key "Local Verify Anchor <root@localhost>" default default never >/dev/null 2>&1
+  GNUPGHOME="$TMP_GNUPG" gpg --batch --yes --lsign-key 647F28654894E3BD457199BE38DBBDC86092693E >/dev/null 2>&1
+  GNUPGHOME="$TMP_GNUPG" gpg --batch --yes --lsign-key ABAF11C65A2970B130ABE3C479BE3E4300411886 >/dev/null 2>&1
+  GNUPGHOME="$TMP_GNUPG" gpg --check-trustdb >/dev/null 2>&1
+  GNUPGHOME="$TMP_GNUPG" git -c gpg.program=gpg verify-tag "v${LATEST_VER}" \
+    || { rm -rf "$TMP_GNUPG"; echo "ERROR: PGP signature verification failed for tag v${LATEST_VER}!"; exit 1; }
+  rm -rf "$TMP_GNUPG"
+else
+  MAJOR=$(echo "$LATEST_VER" | cut -d. -f1)
+  BASE_URL="${CDN_BASE}/v${MAJOR}.x"
+  TARBALL="linux-${LATEST_VER}.tar.xz"
+  SIGNFILE="linux-${LATEST_VER}.tar.sign"
+
+  curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/${TARBALL}" -o "$TARBALL"
+  curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/${SIGNFILE}" -o "$SIGNFILE"
+
+  xz -cd "$TARBALL" | gpgv --keyring "$KEYRING" "$SIGNFILE" - \
+    || { echo "ERROR: PGP signature verification failed for ${TARBALL}!"; exit 1; }
+
+  tar -xf "$TARBALL"
+  cd "linux-${LATEST_VER}"
+fi
+
+echo "Cryptographic signature verified successfully."
+
+# Apply upstream BORE scheduler patch for TARGET_SERIES
+BORE_PATCH=$(find "$PATCH_REPO/patches/testing" "$PATCH_REPO/patches/stable" -maxdepth 1 -name "0001-linux${TARGET_SERIES}*-bore-*.patch" | sort -V | tail -n 1)
+echo "=== BORE Patch Audit ==="
+echo "Patch file: $BORE_PATCH"
+sha256sum "$BORE_PATCH"
+echo "Modified files:"
+grep -E "^(\+\+\+|---) " "$BORE_PATCH"
+while true; do
+    read -r -p "Apply this BORE patch? [y=apply / v=view full diff / N=abort]: " PATCH_ANS < /dev/tty || PATCH_ANS="N"
+    case "$PATCH_ANS" in
+        [vV]) less "$BORE_PATCH" < /dev/tty > /dev/tty ;;
+        [yY]) break ;;
+        *) echo "Aborted: BORE patch rejected by user."; exit 1 ;;
+    esac
+done
+echo "Applying BORE patch: $BORE_PATCH"
+patch --fuzz=0 -p1 < "$BORE_PATCH"
+
+# Start from stock Ubuntu config and trim unused drivers with localmodconfig
+STOCK_CFG=$(ls -1 /boot/config-* | grep -v "cachy" | sort -V | tail -n 1)
+cp "$STOCK_CFG" .config
+(yes "" || true) | make localmodconfig
+
+# Enforce Ubuntu core, LUKS2/LVM, KVM, USB Audio/MIDI, Valve Index FBT, NTSync, & znver5
+scripts/config --set-str SYSTEM_TRUSTED_KEYS ""
+scripts/config --set-str SYSTEM_REVOCATION_KEYS ""
+scripts/config --enable DEBUG_INFO_BTF
+scripts/config --disable DEBUG_INFO_BTF_MODULES
+
+# Zen 5 (-march=native), BORE scheduler, NTSync, & 1000Hz Preemption
+scripts/config --enable X86_NATIVE_CPU
+scripts/config --enable RUST
+scripts/config --enable RUST_FW_LOADER_ABSTRACTIONS
+scripts/config --enable RUST_PHYLIB_ABSTRACTIONS
+scripts/config --enable RUST_OVERFLOW_CHECKS
+scripts/config --enable SCHED_BORE
+scripts/config --enable SCHED_CLASS_EXT
+scripts/config --enable NTSYNC
+scripts/config --enable PREEMPT
+scripts/config --disable PREEMPT_VOLUNTARY
+scripts/config --enable HZ_1000
+scripts/config --set-val HZ 1000
+
+# LUKS2, LVM, & NVMe Storage Safeguards
+scripts/config --enable BLK_DEV_DM
+scripts/config --enable DM_CRYPT
+scripts/config --enable DM_MIRROR
+scripts/config --enable DM_SNAPSHOT
+scripts/config --enable CRYPTO_AES_NI_INTEL
+scripts/config --enable CRYPTO_XTS
+scripts/config --enable BLK_DEV_NVME
+scripts/config --enable EXT4_FS
+
+# KVM & Virtualization (AMD-V, VFIO, VirtIO, Bridge/NAT)
+scripts/config --module KVM
+scripts/config --module KVM_AMD
+scripts/config --module VHOST_NET
+scripts/config --module VHOST_VSOCK
+scripts/config --module TUN
+scripts/config --module BRIDGE
+scripts/config --module VFIO
+scripts/config --module VFIO_PCI
+scripts/config --module VIRTIO_NET
+scripts/config --module VIRTIO_BLK
+scripts/config --module VIRTIO_SCSI
+
+# USB Audio Interfaces & MIDI
+scripts/config --enable SOUND
+scripts/config --module SND
+scripts/config --module SND_USB_AUDIO
+scripts/config --module SND_RAWMIDI
+scripts/config --module SND_SEQ
+scripts/config --module SND_SEQ_DUMMY
+scripts/config --module SND_SEQ_MIDI
+scripts/config --module SND_HRTIMER
+
+# Valve Index, Watchman Dongles, & Full Body Tracking
+scripts/config --enable HID
+scripts/config --enable HIDRAW
+scripts/config --module HID_GENERIC
+scripts/config --module USB_HID
+scripts/config --module USB_ACM
+scripts/config --module BT
+scripts/config --module BT_HCIBTUSB
+scripts/config --module UINPUT
+
+make olddefconfig
+
+# Compile .deb packages with ccache (16 threads on Ryzen 7 9700X)
+export CCACHE_DIR="/var/cache/ccache-kernel"
+PKG_VER="${LATEST_VER//-/\~}+cachy.${PATCH_COMMIT}"
+make -j12 CC="ccache gcc" KCFLAGS="-march=native" bindeb-pkg \
+  LOCALVERSION="$LOCAL_SUFFIX" \
+  KDEB_PKGVERSION="$PKG_VER"
+
+# Gatekeeping check: Verify NVIDIA DKMS compiles cleanly before publishing to apt
+cd "$WORK_DIR"
+HEADERS_DEB=$(ls linux-headers-*"${LOCAL_SUFFIX}"_*.deb)
+IMAGE_DEB=$(ls linux-image-*"${LOCAL_SUFFIX}"_*.deb)
+IMG_PKG_NAME=$(dpkg-deb -f "$IMAGE_DEB" Package)
+HDR_PKG_NAME=$(dpkg-deb -f "$HEADERS_DEB" Package)
+FULL_KVER="${IMG_PKG_NAME#linux-image-}"
+
+TEST_ROOT="$WORK_DIR/dkms-test"
+rm -rf "$TEST_ROOT" && mkdir -p "$TEST_ROOT"
+dpkg-deb -x "$HEADERS_DEB" "$TEST_ROOT"
+
+if [[ -n "$NVIDIA_DKMS_VER" ]]; then
+  echo "Testing DKMS build for $NVIDIA_DKMS_VER against $FULL_KVER..."
+  if ! dkms build "$NVIDIA_DKMS_VER" -k "$FULL_KVER" --kernelsourcedir "$TEST_ROOT/usr/src/linux-headers-$FULL_KVER"; then
+    echo "ERROR: NVIDIA DKMS build failed for $FULL_KVER. Aborting publish to apt repo."
+    rm -rf "$TEST_ROOT"
+    exit 1
+  fi
+  dkms remove "$NVIDIA_DKMS_VER" -k "$FULL_KVER" --no-depmod || true
+fi
+rm -rf "$TEST_ROOT"
+
+# Build tracking metapackage so 'apt upgrade' transitions across kernel versions automatically
+mkdir -p "$WORK_DIR/meta-build" && cd "$WORK_DIR/meta-build"
+cat > "$META_PKG" << INNER_EOF
+Section: kernel
+Priority: optional
+Standards-Version: 4.6.2
+
+Package: $META_PKG
+Version: $PKG_VER
+Maintainer: Local Kernel Builder <root@localhost>
+Depends: $IMG_PKG_NAME (= $PKG_VER), $HDR_PKG_NAME (= $PKG_VER)
+Architecture: amd64
+Description: Custom CachyOS znver5 Linux kernel metapackage
+ Tracks the latest locally validated CachyOS-patched kernel build.
+INNER_EOF
+TMPDIR="$WORK_DIR/meta-build" equivs-build "$META_PKG"
+
+# Publish validated .deb packages and sign apt repository metadata
+cp "$WORK_DIR/$IMAGE_DEB" "$WORK_DIR/$HEADERS_DEB" "$WORK_DIR/meta-build/${META_PKG}"_*.deb "$REPO_DIR/"
+cd "$REPO_DIR"
+# Retain only current + 1 past custom kernel version in /var/local/kernel-repo
+mapfile -t OLD_DEBS < <(ls -1t /var/local/kernel-repo/linux-image-*-cachy-znver5_*.deb 2>/dev/null | tail -n +3)
+for img in "${OLD_DEBS[@]}"; do
+  ver=$(basename "$img" | sed -E "s/^linux-image-([^_]+)_.*/\1/")
+  rm -f /var/local/kernel-repo/linux-*-"${ver}"_*.deb
+done
+rm -rf /var/cache/custom-kernel-build/linux-* /var/cache/custom-kernel-build/*.deb /var/cache/custom-kernel-build/*.buildinfo /var/cache/custom-kernel-build/*.changes
+dpkg-scanpackages . /dev/null > Packages
+gzip -9kf Packages
+apt-ftparchive release . > Release
+gpg --homedir /root/apt-repo-key --batch --yes --clearsign -o InRelease Release
+
+echo "${LATEST_VER}+bore-$(sha256sum "$BORE_PATCH" | cut -c1-8)" > "$STATE_FILE"
+echo "Published and signed $BUILD_ID in /var/local/kernel-repo. Ready for 'apt upgrade'."

@@ -1,0 +1,1 @@
+APT::Update::Pre-Invoke { "/usr/local/sbin/check-custom-kernel-pre-update.sh"; };

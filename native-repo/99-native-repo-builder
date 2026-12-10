@@ -1,0 +1,2 @@
+APT::Update::Post-Invoke-Success { "[ '$(systemctl show -p ActiveState --value native-repo-builder.service)' = 'activating' ] || systemctl start --no-block native-repo-builder.service || true"; };
+DPkg::Post-Invoke { "[ '$(systemctl show -p ActiveState --value native-repo-builder.service)' = 'activating' ] || systemctl start --no-block native-repo-builder.service || true"; };
