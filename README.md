@@ -40,4 +40,7 @@ Uninstall:
 sudo ./uninstall.sh
 ```
 
+Disclaimer:
+This pipeline is intended for power users who wish to squeeze every ounce of performance out of their hardware. It is not recommended on systems older than Zen 4 architectures (or Intel equivalents, e.g., Alder Lake/Raptor Lake+) due to compile times and reliance on newer instruction sets like AVX-512 (note that `build-proton-znver5` also defaults to `-march=znver5` unless edited).
+
 Note: Compile times vary depending on CPU core count, storage speed, and ccache state (first builds take noticeably longer than incremental rebuilds).
