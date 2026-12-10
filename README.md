@@ -9,7 +9,7 @@ Tested on:
 - NVIDIA RTX 4070 Ti SUPER
 
 Layout:
-- `kernel/` - Fetches matching kernel.org + BORE scheduler patches, verifies PGP tags/signatures, builds with `CONFIG_X86_NATIVE_CPU=y` (`-march=native`), tests NVIDIA DKMS compilation in a temp dir, signs `vmlinuz` with a local MOK key, and publishes `.deb` packages to `/var/local/kernel-repo`.
+- `kernel/` - Only builds when kernel.org and BORE scheduler patch versions match in parity for the selected track (`stable` or `testing`), verifies PGP tags/signatures, builds with `CONFIG_X86_NATIVE_CPU=y` (`-march=native`), tests NVIDIA DKMS compilation in a temp dir, signs `vmlinuz` with a local MOK key, and publishes `.deb` packages to `/var/local/kernel-repo`.
 - `native-repo/` - Background systemd service triggered by `apt` that rebuilds `libzstd`, `zlib`, `lz4`, and `openssl` (`amd64` + `i386`) with `-march=native -O3` into `/var/local/native-repo`. Includes `native-build-watch` to monitor progress.
 - `proton/` - Takes an installed `proton-cachyos-*` folder in `~/.local/share/Steam/compatibilitytools.d/` and rebuilds `dxvk`, `vkd3d-proton`, and `netborg-afps` low-latency DLLs via `mingw-w64` into `Proton-znver5` (edit `-march=znver5` in `build-proton-znver5` if building for another CPU architecture).
 - `gpu-tuning/` - Systemd oneshot service (`nvidia-power-limit.service`) that sets persistence mode, power limit, clock bounds, and NVML offsets on boot via `/etc/native-toolchain.conf`.
