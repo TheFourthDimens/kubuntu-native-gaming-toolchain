@@ -49,4 +49,4 @@ sudo ./uninstall.sh
 
 Note: Compile times vary depending on CPU core count, storage speed, and ccache state (first builds take noticeably longer than incremental rebuilds).
 
-Note: This also removes EAC v2 compatibility for any games that run it (due to proprietary kernel image signage for stock Ubuntu, CachyOS, Fedora, etc.), but who gives a damn (that's why you have the stock kernel as a backup silly).
+This also removes EAC v2 compatibility for any games that run it (due to proprietary kernel image signage for stock Ubuntu, CachyOS, Fedora, etc.), but who gives a damn (that's why you have the stock kernel as a backup silly).
