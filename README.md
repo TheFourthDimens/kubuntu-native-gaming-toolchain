@@ -25,6 +25,10 @@ Each directory (`kernel/`, `native-repo/`, `proton/`, `gpu-tuning/`) can be inst
 sudo ./install.sh
 ```
 
+Dependencies (downloaded automatically):
+- `install.sh` enables `i386` multiarch and `deb-src` in `/etc/apt/sources.list.d/ubuntu.sources`, installs `build-essential`, `bc`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `dwarves`, `ccache`, `debhelper`, `equivs`, `dpkg-dev`, `apt-utils`, `gnupg`, `curl`, `git`, `python3`, `sbsigntool`, `mokutil`, `openssl`, `rustc`, `rust-src`, `bindgen`, `rustfmt`, `clippy`, `meson`, `ninja-build`, `gcc-multilib`, and `g++-multilib`, and runs `apt-get build-dep` for `libzstd`, `zlib`, `lz4`, and `openssl`.
+- `build-proton-znver5` temporarily installs `mingw-w64`, `mingw-w64-tools`, and `glslang-tools` while compiling and removes them automatically when finished.
+
 Post-install:
 - Edit `/etc/native-toolchain.conf` if you want custom GPU power limits or clock offsets (defaults are conservative), then run `sudo systemctl restart nvidia-power-limit.service`.
 - Keep the stock Ubuntu kernel (`linux-generic`) installed and updated alongside the custom kernel as a fallback in GRUB.
