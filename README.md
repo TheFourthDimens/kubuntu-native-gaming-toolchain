@@ -20,6 +20,7 @@ Before running:
 - Have `proton-cachyos` installed in `~/.local/share/Steam/compatibilitytools.d/` before running `build-proton-znver5`.
 
 Install:
+Each directory (`kernel/`, `native-repo/`, `proton/`, `gpu-tuning/`) can be installed individually, or you can install everything at once with:
 ```bash
 sudo ./install.sh
 ```
@@ -30,7 +31,7 @@ Post-install:
 - If Secure Boot is enabled, enroll `/etc/kernel/mok/kernel-mok.der` with `mokutil --import /etc/kernel/mok/kernel-mok.der` and reboot (if a BIOS update or CMOS reset clears UEFI MOK keys, boot the stock Ubuntu kernel and re-run `mokutil --import /etc/kernel/mok/kernel-mok.der`).
 
 Usage:
-- Update kernel & native libraries: `sudo apt update && sudo apt upgrade` (hooks automatically check for new kernels/BORE patches and trigger background `-march=native` library rebuilds; for the initial kernel build, run `sudo /usr/local/sbin/build-local-kernel-repo.sh` once)
+- Update kernel & native libraries: `sudo apt update && sudo apt upgrade` (hooks prompt you to choose between `stable` and `testing` (`-rc`) kernels whenever new releases/BORE patches drop, and trigger background `-march=native` library rebuilds; for the initial kernel build, run `sudo /usr/local/sbin/build-local-kernel-repo.sh` for stable or `sudo /usr/local/sbin/build-local-kernel-repo.sh testing` for `-rc`)
 - Watch background native library builds: `native-build-watch`
 - Build custom Proton DLLs: `build-proton-znver5` (or `build-proton-znver5 --master` for latest git HEAD)
 
