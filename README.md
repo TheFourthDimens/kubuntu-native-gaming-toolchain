@@ -4,7 +4,7 @@ kubuntu-native-gaming-toolchain
 Personal scripts and systemd units for running a custom CachyOS/BORE `-march=native` kernel, native `-march=native` core libraries, a custom `Proton-znver5` build (based on `proton-cachyos`), and persistent NVIDIA power/clock settings on Kubuntu.
 
 Disclaimer:
-This pipeline is intended for power users who wish to squeeze every ounce of performance out of their hardware. It is not recommended on systems older than Zen 4 architectures (or Intel equivalents, e.g., Alder Lake/Raptor Lake+) due to compile times and reliance on newer instruction sets like AVX-512 (note that `build-proton-znver5` also defaults to `-march=znver5` unless edited).
+This pipeline is intended for power users who wish to squeeze every ounce of performance out of their hardware. It is not recommended on systems older than Zen 4 architectures (or Intel equivalents, e.g., Alder Lake/Raptor Lake+) due to compile times and reliance on newer instruction sets like AVX-512 (note that `build-proton-znver5` also defaults to `-march=znver5` unless edited). If you are experiencing bugs for a specific distribution maintainer and want to report them upstream, reboot into the stock kernel first in order to verify whether the issue is reproducible there, as distribution and upstream kernel maintainers will not accept bug reports from patched or custom kernel stacks.
 
 Tested on:
 - Kubuntu 26.10 (UEFI Secure Boot + AppArmor enabled)
