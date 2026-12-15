@@ -183,6 +183,10 @@ make olddefconfig
 
 # Compile .deb packages with ccache (16 threads on Ryzen 7 9700X)
 export CCACHE_DIR="/var/cache/ccache-kernel"
+export CCACHE_BASEDIR="/var/cache/custom-kernel-build"
+export CCACHE_NOHASHDIR=1
+export CCACHE_SLOPPINESS="file_macro,time_macros"
+ccache -M 10G >/dev/null
 PKG_VER="${LATEST_VER//-/\~}+cachy.${PATCH_COMMIT}"
 make -j12 CC="ccache gcc" KCFLAGS="-march=native" bindeb-pkg \
   LOCALVERSION="$LOCAL_SUFFIX" \
