@@ -49,17 +49,36 @@ echo "Verifying BORE patch repository object and working tree integrity..."
 git -C "$PATCH_REPO" fsck --full --strict
 [[ -z "$(git -C "$PATCH_REPO" status --porcelain)" ]] || { echo "ERROR: BORE patch repository working tree verification failed!"; exit 1; }
 
-SEARCH_DIR="$PATCH_REPO/patches${1:+/$1}"
-TARGET_SERIES=$(find "$SEARCH_DIR" -maxdepth 3 -type f -name '0001-linux*-bore-*.patch' -printf '%f\n' | sed -E 's/^0001-linux([0-9]+\.[0-9]+).*/\1/' | sort -V | tail -n 1)
+TRACK="${1:-testing}"
+if [[ "$TRACK" == "testing" && -d "$PATCH_REPO/patches/testing" ]]; then
+  SEARCH_DIR="$PATCH_REPO/patches/testing"
+elif [[ "$TRACK" == "testing" || "$TRACK" == "stable" ]]; then
+  SEARCH_DIR="$PATCH_REPO/patches/stable"
+else
+  SEARCH_DIR="$PATCH_REPO/patches/$TRACK"
+fi
+
+AVAILABLE_SERIES=$(find "$SEARCH_DIR" -maxdepth 3 -type f -name '0001-linux*-bore-*.patch' -printf '%f\n' | sed -E 's/^0001-linux([0-9]+\.[0-9]+).*/\1/' | sort -Vu | paste -sd, -)
+if [[ -z "$AVAILABLE_SERIES" ]]; then
+  echo "No matching BORE patch series found for track: $TRACK"
+  exit 0
+fi
+
 PATCH_COMMIT=$(git -C "$PATCH_REPO" rev-parse --short HEAD)
 
-# Query kernel.org releases.json over HTTPS for the matching version
-LATEST_VER=$(curl -fsSL --proto '=https' --tlsv1.2 "$RELEASES_JSON" | python3 -c "
+# Query kernel.org releases.json over HTTPS for the highest matching series on the requested track
+read -r TARGET_SERIES LATEST_VER < <(curl -fsSL --proto '=https' --tlsv1.2 "$RELEASES_JSON" | python3 -c "
 import sys, json
-series = '$TARGET_SERIES'
+track = '$TRACK'
+series_list = [s for s in '$AVAILABLE_SERIES'.split(',') if s]
 releases = json.load(sys.stdin)['releases']
-matches = [r['version'] for r in releases if r['version'] == series or r['version'].startswith(series + '.') or r['version'].startswith(series + '-rc')]
-print(next(iter(matches), ''))
+for s in reversed(series_list):
+    for r in releases:
+        v = r['version']
+        if v == s or v.startswith(s + '.') or (track != 'stable' and v.startswith(s + '-rc')):
+            print(s, v)
+            sys.exit(0)
+print(' ')
 ")
 
 if [[ -z "$LATEST_VER" ]]; then
@@ -113,7 +132,7 @@ fi
 echo "Cryptographic signature verified successfully."
 
 # Apply upstream BORE scheduler patch for TARGET_SERIES
-BORE_PATCH=$(find "$PATCH_REPO/patches" -maxdepth 3 -type f -name "0001-linux${TARGET_SERIES}*-bore-*.patch" | sort -V | tail -n 1)
+BORE_PATCH=$(find "$SEARCH_DIR" -maxdepth 3 -type f -name "0001-linux${TARGET_SERIES}*-bore-*.patch" | sort -V | tail -n 1)
 echo "=== BORE Patch Audit ==="
 echo "Patch file: $BORE_PATCH"
 sha256sum "$BORE_PATCH"
