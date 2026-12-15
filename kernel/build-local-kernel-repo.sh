@@ -31,7 +31,8 @@ else
   git -C "$PATCH_REPO" reset --hard FETCH_HEAD
 fi
 
-TARGET_SERIES=$(find "$PATCH_REPO/patches/${1:-stable}" "$PATCH_REPO/patches/${1:-testing}" -maxdepth 1 -name '0001-linux*-bore-*.patch' -printf '%f\n' | sed -E 's/^0001-linux([0-9]+\.[0-9]+).*/\1/' | sort -V | tail -n 1)
+SEARCH_DIR="$PATCH_REPO/patches${1:+/$1}"
+TARGET_SERIES=$(find "$SEARCH_DIR" -maxdepth 3 -type f -name '0001-linux*-bore-*.patch' -printf '%f\n' | sed -E 's/^0001-linux([0-9]+\.[0-9]+).*/\1/' | sort -V | tail -n 1)
 PATCH_COMMIT=$(git -C "$PATCH_REPO" rev-parse --short HEAD)
 
 # Query kernel.org releases.json over HTTPS for the matching version
