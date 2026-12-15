@@ -94,7 +94,7 @@ fi
 echo "Cryptographic signature verified successfully."
 
 # Apply upstream BORE scheduler patch for TARGET_SERIES
-BORE_PATCH=$(find "$PATCH_REPO/patches/testing" "$PATCH_REPO/patches/stable" -maxdepth 1 -name "0001-linux${TARGET_SERIES}*-bore-*.patch" | sort -V | tail -n 1)
+BORE_PATCH=$(find "$PATCH_REPO/patches" -maxdepth 3 -type f -name "0001-linux${TARGET_SERIES}*-bore-*.patch" | sort -V | tail -n 1)
 echo "=== BORE Patch Audit ==="
 echo "Patch file: $BORE_PATCH"
 sha256sum "$BORE_PATCH"
