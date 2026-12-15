@@ -2,10 +2,24 @@
 set -euo pipefail
 umask 0022
 
-REPO_DIR="/var/local/kernel-repo"
-WORK_DIR="/var/cache/custom-kernel-build"
+VERIFY_ONLY=0
+if [[ "${1:-}" == "--verify-only" ]]; then
+  VERIFY_ONLY=1
+  shift
+fi
+
+if [[ "$VERIFY_ONLY" -eq 1 ]]; then
+  VERIFY_ROOT=$(mktemp -d)
+  trap 'rm -rf "$VERIFY_ROOT"' EXIT
+  REPO_DIR="$VERIFY_ROOT/repo"
+  WORK_DIR="$VERIFY_ROOT/work"
+  STATE_FILE="$VERIFY_ROOT/state"
+else
+  REPO_DIR="/var/local/kernel-repo"
+  WORK_DIR="/var/cache/custom-kernel-build"
+  STATE_FILE="/var/lib/local-kernel-repo-state"
+fi
 PATCH_REPO="$WORK_DIR/kernel-patches"
-STATE_FILE="/var/lib/local-kernel-repo-state"
 KEYRING="/etc/kernel-signing-keys.gpg"
 LOCAL_SUFFIX="-cachy-znver5"
 META_PKG="linux-custom-cachy-znver5"
@@ -24,12 +38,16 @@ chmod 700 "$WORK_DIR"
 cd "$WORK_DIR"
 
 # Sync CachyOS kernel-patches over TLS with strict object integrity checks
+echo "Syncing BORE scheduler patches from ${CACHY_REPO}..."
 if [[ ! -d "$PATCH_REPO" ]]; then
   git clone --depth 1 -c transfer.fsckObjects=true "$CACHY_REPO" "$PATCH_REPO"
 else
   git -C "$PATCH_REPO" fetch --depth 1 origin
   git -C "$PATCH_REPO" reset --hard FETCH_HEAD
 fi
+echo "Verifying BORE patch repository object and working tree integrity..."
+git -C "$PATCH_REPO" fsck --full --strict
+[[ -z "$(git -C "$PATCH_REPO" status --porcelain)" ]] || { echo "ERROR: BORE patch repository working tree verification failed!"; exit 1; }
 
 SEARCH_DIR="$PATCH_REPO/patches${1:+/$1}"
 TARGET_SERIES=$(find "$SEARCH_DIR" -maxdepth 3 -type f -name '0001-linux*-bore-*.patch' -printf '%f\n' | sed -E 's/^0001-linux([0-9]+\.[0-9]+).*/\1/' | sort -V | tail -n 1)
@@ -55,7 +73,7 @@ if [[ -f "$STATE_FILE" ]] && grep -qx "$BUILD_ID" "$STATE_FILE"; then
   exit 0
 fi
 
-echo "Fetching and verifying cryptographic signatures for $BUILD_ID..."
+echo "Downloading kernel source and verifying cryptographic signatures for $BUILD_ID..."
 rm -rf "${WORK_DIR:?}/linux-"* "${WORK_DIR:?}/"*.deb "${WORK_DIR:?}/"*.tar* "${WORK_DIR:?}/meta-build"
 
 # Download and cryptographically verify kernel source against kernel.org PGP keys
@@ -63,32 +81,32 @@ if [[ "$LATEST_VER" == *"-rc"* ]]; then
   mkdir -p "linux-${LATEST_VER}" && cd "linux-${LATEST_VER}"
   git init -q
   git config transfer.fsckObjects true
-  git fetch -q --depth 1 "$TORVALDS_GIT" "refs/tags/v${LATEST_VER}:refs/tags/v${LATEST_VER}"
+  echo "Pulling mainline tag v${LATEST_VER} from ${TORVALDS_GIT}..."
+  git fetch --depth 1 "$TORVALDS_GIT" "refs/tags/v${LATEST_VER}:refs/tags/v${LATEST_VER}"
   git checkout -q "tags/v${LATEST_VER}"
 
-  TMP_GNUPG=$(mktemp -d)
-  chmod 700 "$TMP_GNUPG"
-  GNUPGHOME="$TMP_GNUPG" gpg --batch --import "$KEYRING" >/dev/null 2>&1
-  GNUPGHOME="$TMP_GNUPG" gpg --batch --passphrase '' --quick-generate-key "Local Verify Anchor <root@localhost>" default default never >/dev/null 2>&1
-  GNUPGHOME="$TMP_GNUPG" gpg --batch --yes --lsign-key 647F28654894E3BD457199BE38DBBDC86092693E >/dev/null 2>&1
-  GNUPGHOME="$TMP_GNUPG" gpg --batch --yes --lsign-key ABAF11C65A2970B130ABE3C479BE3E4300411886 >/dev/null 2>&1
-  GNUPGHOME="$TMP_GNUPG" gpg --check-trustdb >/dev/null 2>&1
-  GNUPGHOME="$TMP_GNUPG" git -c gpg.program=gpg verify-tag "v${LATEST_VER}" \
-    || { rm -rf "$TMP_GNUPG"; echo "ERROR: PGP signature verification failed for tag v${LATEST_VER}!"; exit 1; }
-  rm -rf "$TMP_GNUPG"
+  GPGV_WRAP=$(mktemp)
+  printf '#!/bin/bash\nexec gpgv --keyring %q --status-fd=1 "${@: -2}"\n' "$KEYRING" > "$GPGV_WRAP"
+  chmod 700 "$GPGV_WRAP"
+  git -c "gpg.program=$GPGV_WRAP" verify-tag "v${LATEST_VER}" \
+    || { rm -f "$GPGV_WRAP"; echo "ERROR: PGP signature verification failed for tag v${LATEST_VER}!"; exit 1; }
+  rm -f "$GPGV_WRAP"
+  [[ -z "$(git status --porcelain)" ]] || { echo "ERROR: Post-checkout working tree verification failed for v${LATEST_VER}!"; exit 1; }
 else
   MAJOR=$(echo "$LATEST_VER" | cut -d. -f1)
   BASE_URL="${CDN_BASE}/v${MAJOR}.x"
   TARBALL="linux-${LATEST_VER}.tar.xz"
   SIGNFILE="linux-${LATEST_VER}.tar.sign"
 
-  curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/${TARBALL}" -o "$TARBALL"
-  curl -fsSL --proto '=https' --tlsv1.2 "${BASE_URL}/${SIGNFILE}" -o "$SIGNFILE"
+  echo "Downloading ${TARBALL} and ${SIGNFILE} from ${BASE_URL}..."
+  curl -fSL --proto '=https' --tlsv1.2 "${BASE_URL}/${TARBALL}" -o "$TARBALL"
+  curl -fSL --proto '=https' --tlsv1.2 "${BASE_URL}/${SIGNFILE}" -o "$SIGNFILE"
 
   xz -cd "$TARBALL" | gpgv --keyring "$KEYRING" "$SIGNFILE" - \
     || { echo "ERROR: PGP signature verification failed for ${TARBALL}!"; exit 1; }
 
   tar -xf "$TARBALL"
+  tar -df "$TARBALL" || { echo "ERROR: Post-extraction parity check failed for ${TARBALL}!"; exit 1; }
   cd "linux-${LATEST_VER}"
 fi
 
@@ -111,6 +129,10 @@ while true; do
 done
 echo "Applying BORE patch: $BORE_PATCH"
 patch --fuzz=0 -p1 < "$BORE_PATCH"
+
+if [[ "$VERIFY_ONLY" -eq 1 ]]; then
+  exit 0
+fi
 
 # Start from stock Ubuntu config and trim unused drivers with localmodconfig
 STOCK_CFG=$(ls -1 /boot/config-* | grep -v "cachy" | sort -V | tail -n 1)
