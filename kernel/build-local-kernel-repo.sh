@@ -242,6 +242,8 @@ for img in "${OLD_DEBS[@]}"; do
   ver=$(basename "$img" | sed -E "s/^linux-image-([^_]+)_.*/\1/")
   rm -f /var/local/kernel-repo/linux-*-"${ver}"_*.deb
 done
+ls -1t /var/local/kernel-repo/${META_PKG}_*.deb 2>/dev/null | tail -n +3 | xargs -r rm -f
+ls -1t /var/local/kernel-repo/${META_PKG}_*.deb 2>/dev/null | tail -n +3 | xargs -r rm -f
 rm -rf /var/cache/custom-kernel-build/linux-* /var/cache/custom-kernel-build/*.deb /var/cache/custom-kernel-build/*.buildinfo /var/cache/custom-kernel-build/*.changes
 dpkg-scanpackages . /dev/null > Packages
 gzip -9kf Packages
