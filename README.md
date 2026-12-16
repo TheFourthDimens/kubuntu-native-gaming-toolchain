@@ -24,6 +24,7 @@ Before running:
 - Have `proton-cachyos` installed in `~/.local/share/Steam/compatibilitytools.d/` before running `build-proton-znver5`.
 
 Install:
+
 Each directory (`kernel/`, `native-repo/`, `proton/`, `gpu-tuning/`) can be installed individually, or you can install everything at once with:
 ```bash
 sudo ./install.sh
