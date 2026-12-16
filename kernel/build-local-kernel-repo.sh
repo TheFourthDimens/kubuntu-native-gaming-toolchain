@@ -3,10 +3,16 @@ set -euo pipefail
 umask 0022
 
 VERIFY_ONLY=0
-if [[ "${1:-}" == "--verify-only" ]]; then
-  VERIFY_ONLY=1
-  shift
-fi
+FORCE_BUILD=0
+CLEAN_BUILD=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --verify-only) VERIFY_ONLY=1; shift ;;
+    --force) FORCE_BUILD=1; shift ;;
+    --clean) CLEAN_BUILD=1; FORCE_BUILD=1; shift ;;
+    *) break ;;
+  esac
+done
 
 if [[ "$VERIFY_ONLY" -eq 1 ]]; then
   VERIFY_ROOT=$(mktemp -d)
@@ -33,6 +39,14 @@ CDN_BASE="${PROTO}cdn.kernel.org/pub/linux/kernel"
 NVIDIA_DKMS_VER=$(dkms status 2>/dev/null | awk -F"[,:/ ]+" '/^nvidia/ {print $1"/"$2; exit}' || true)
 
 echo "Starting custom kernel build check..."
+if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1; then
+  apt-get update && apt-get install -y clang lld llvm
+fi
+if [[ "$CLEAN_BUILD" -eq 1 && "$VERIFY_ONLY" -eq 0 ]]; then
+  echo "Clean build requested: purging cached kernel sources, ccache, and build state..."
+  rm -rf "${WORK_DIR:?}/linux-"* "${WORK_DIR:?}/"*.tar* "${WORK_DIR:?}/"*.deb /var/cache/ccache-kernel
+  : > "$STATE_FILE"
+fi
 mkdir -p "$WORK_DIR" "$REPO_DIR"
 chmod 700 "$WORK_DIR"
 cd "$WORK_DIR"
@@ -87,22 +101,30 @@ if [[ -z "$LATEST_VER" ]]; then
 fi
 
 BUILD_ID="${LATEST_VER}+cachy-${PATCH_COMMIT}"
-if [[ -f "$STATE_FILE" ]] && grep -qx "$BUILD_ID" "$STATE_FILE"; then
+if [[ "$FORCE_BUILD" -eq 0 && -f "$STATE_FILE" ]] && grep -qx "$BUILD_ID" "$STATE_FILE"; then
   echo "Repository already contains validated build $BUILD_ID."
   exit 0
 fi
 
-echo "Downloading kernel source and verifying cryptographic signatures for $BUILD_ID..."
-rm -rf "${WORK_DIR:?}/linux-"* "${WORK_DIR:?}/"*.deb "${WORK_DIR:?}/"*.tar* "${WORK_DIR:?}/meta-build"
+echo "Preparing and verifying cryptographic signatures for $BUILD_ID..."
+rm -rf "${WORK_DIR:?}/"*.deb "${WORK_DIR:?}/meta-build" "${WORK_DIR:?}/dkms-test"
 
-# Download and cryptographically verify kernel source against kernel.org PGP keys
+# Download (or reuse cached) and cryptographically verify kernel source against kernel.org PGP keys
 if [[ "$LATEST_VER" == *"-rc"* ]]; then
-  mkdir -p "linux-${LATEST_VER}" && cd "linux-${LATEST_VER}"
-  git init -q
-  git config transfer.fsckObjects true
-  echo "Pulling mainline tag v${LATEST_VER} from ${TORVALDS_GIT}..."
-  git fetch --depth 1 "$TORVALDS_GIT" "refs/tags/v${LATEST_VER}:refs/tags/v${LATEST_VER}"
-  git checkout -q "tags/v${LATEST_VER}"
+  if [[ -d "linux-${LATEST_VER}/.git" ]]; then
+    echo "Reusing cached mainline tag v${LATEST_VER} source..."
+    cd "linux-${LATEST_VER}"
+    git reset --hard -q "tags/v${LATEST_VER}"
+    git clean -fdx -q
+  else
+    rm -rf "${WORK_DIR:?}/linux-"* "${WORK_DIR:?}/"*.tar*
+    mkdir -p "linux-${LATEST_VER}" && cd "linux-${LATEST_VER}"
+    git init -q
+    git config transfer.fsckObjects true
+    echo "Pulling mainline tag v${LATEST_VER} from ${TORVALDS_GIT}..."
+    git fetch --depth 1 "$TORVALDS_GIT" "refs/tags/v${LATEST_VER}:refs/tags/v${LATEST_VER}"
+    git checkout -q "tags/v${LATEST_VER}"
+  fi
 
   GPGV_WRAP=$(mktemp)
   printf '#!/bin/bash\nexec gpgv --keyring %q --status-fd=1 "${@: -2}"\n' "$KEYRING" > "$GPGV_WRAP"
@@ -166,6 +188,7 @@ scripts/config --disable DEBUG_INFO_BTF_MODULES
 
 # Zen 5 (-march=native), BORE scheduler, NTSync, & 1000Hz Preemption
 scripts/config --enable X86_NATIVE_CPU
+
 scripts/config --enable RUST
 scripts/config --enable RUST_FW_LOADER_ABSTRACTIONS
 scripts/config --enable RUST_PHYLIB_ABSTRACTIONS
@@ -221,7 +244,19 @@ scripts/config --module BT
 scripts/config --module BT_HCIBTUSB
 scripts/config --module UINPUT
 
-make olddefconfig
+# Use Clang + LLD ThinLTO if available, else fall back to GCC -O3
+if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
+  scripts/config --disable LTO_NONE
+  scripts/config --enable LTO_CLANG_THIN
+  MAKE_TOOLCHAIN=(LLVM=1 CC="ccache clang" HOSTCC="ccache clang")
+else
+  echo "ld.lld not available (offline); falling back to GCC -O3."
+  scripts/config --enable LTO_NONE
+  scripts/config --disable LTO_CLANG_THIN
+  MAKE_TOOLCHAIN=(CC="ccache gcc")
+fi
+
+make "${MAKE_TOOLCHAIN[@]}" olddefconfig
 
 # Compile .deb packages with ccache (16 threads on Ryzen 7 9700X)
 export CCACHE_DIR="/var/cache/ccache-kernel"
@@ -230,7 +265,7 @@ export CCACHE_NOHASHDIR=1
 export CCACHE_SLOPPINESS="file_macro,time_macros"
 ccache -M 10G >/dev/null
 PKG_VER="${LATEST_VER//-/\~}+cachy.${PATCH_COMMIT}"
-make -j12 CC="ccache gcc" KCFLAGS="-march=native" bindeb-pkg \
+make -j12 "${MAKE_TOOLCHAIN[@]}" KCFLAGS="-march=native -O3" bindeb-pkg \
   LOCALVERSION="$LOCAL_SUFFIX" \
   KDEB_PKGVERSION="$PKG_VER"
 

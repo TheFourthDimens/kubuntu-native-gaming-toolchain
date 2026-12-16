@@ -30,9 +30,13 @@ rm -f /usr/local/sbin/build-local-kernel-repo.sh \
       /etc/apt/keyrings/local-kernel-repo.gpg \
       /etc/kernel-signing-keys.gpg \
       /etc/native-toolchain.conf \
+      /etc/dkms/framework.conf.d/llvm-kernel.conf \
       /var/lib/local-kernel-repo-state
 
-rmdir --ignore-fail-on-non-empty /etc/systemd/system/nvidia-persistenced.service.d 2>/dev/null || true
+if [[ -f /etc/dkms/nvidia.conf ]] && grep -q "Installed by kubuntu-native-gaming-toolchain" /etc/dkms/nvidia.conf; then
+  rm -f /etc/dkms/nvidia.conf
+fi
+rmdir --ignore-fail-on-non-empty /etc/systemd/system/nvidia-persistenced.service.d /etc/dkms/framework.conf.d 2>/dev/null || true
 systemctl daemon-reload
 
 echo "Removing local APT repositories, caches, and signing keys..."

@@ -29,7 +29,7 @@ sudo ./install.sh
 ```
 
 Dependencies (downloaded automatically):
-- `install.sh` enables `i386` multiarch and `deb-src` in `/etc/apt/sources.list.d/ubuntu.sources`, installs `build-essential`, `bc`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `dwarves`, `ccache`, `debhelper`, `equivs`, `dpkg-dev`, `apt-utils`, `gnupg`, `curl`, `git`, `python3`, `sbsigntool`, `mokutil`, `openssl`, `rustc`, `rust-src`, `bindgen`, `rustfmt`, `clippy`, `meson`, `ninja-build`, `gcc-multilib`, and `g++-multilib`, and runs `apt-get build-dep` for `libzstd`, `zlib`, `lz4`, and `openssl`.
+- `install.sh` enables `i386` multiarch and `deb-src` in `/etc/apt/sources.list.d/ubuntu.sources`, installs `build-essential`, `bc`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `dwarves`, `ccache`, `debhelper`, `equivs`, `dpkg-dev`, `apt-utils`, `gnupg`, `curl`, `git`, `python3`, `sbsigntool`, `mokutil`, `openssl`, `rustc`, `rust-src`, `bindgen`, `clang`, `lld`, `llvm`, `rustfmt`, `clippy`, `meson`, `ninja-build`, `gcc-multilib`, and `g++-multilib`, and runs `apt-get build-dep` for `libzstd`, `zlib`, `lz4`, and `openssl`.
 - `build-proton-znver5` temporarily installs `mingw-w64`, `mingw-w64-tools`, and `glslang-tools` while compiling and removes them automatically when finished.
 
 Post-install:
@@ -38,7 +38,7 @@ Post-install:
 - If Secure Boot is enabled, enroll `/etc/kernel/mok/kernel-mok.der` with `mokutil --import /etc/kernel/mok/kernel-mok.der` and reboot (if a BIOS update or CMOS reset clears UEFI MOK keys, boot the stock Ubuntu kernel and re-run `mokutil --import /etc/kernel/mok/kernel-mok.der`).
 
 Usage:
-- Update kernel & native libraries: `sudo apt update && sudo apt upgrade` (hooks prompt you to choose between `stable` and `testing` (`-rc`) kernels whenever new releases/BORE patches drop, automatically sign the resulting kernel image with your enrolled MOK key for Secure Boot, and trigger background `-march=native` library rebuilds; for the initial kernel build, run `sudo /usr/local/sbin/build-local-kernel-repo.sh` for stable or `sudo /usr/local/sbin/build-local-kernel-repo.sh testing` for `-rc`; add `--verify-only` before `stable` or `testing` to test downloads, PGP signatures, and BORE patch application in a temporary sandbox without modifying system files)
+- Update kernel & native libraries: `sudo apt update && sudo apt upgrade` (hooks prompt you to choose between `stable` and `testing` (`-rc`) kernels whenever new releases/BORE patches drop, automatically sign the resulting kernel image with your enrolled MOK key for Secure Boot, and trigger background `-march=native` library rebuilds; for the initial kernel build, run `sudo /usr/local/sbin/build-local-kernel-repo.sh` for stable or `sudo /usr/local/sbin/build-local-kernel-repo.sh testing` for `-rc`; add `--verify-only` before `stable` or `testing` to test downloads, PGP signatures, and BORE patch application in a temporary sandbox without modifying system files, `--force` to rebuild the current version reusing cached source/ccache, or `--clean` to purge cached kernel sources, ccache, and state for a cold rebuild; kernels are built with Clang ThinLTO + `-O3` (`-march=native`) when LLVM is available and `/etc/dkms/nvidia.conf` automatically routes NVIDIA DKMS builds through `clang` and `ld.lld`)
 - Watch background native library builds: `native-build-watch`
 - Build custom Proton DLLs: `build-proton-znver5` (or `build-proton-znver5 --master` for latest git HEAD)
 

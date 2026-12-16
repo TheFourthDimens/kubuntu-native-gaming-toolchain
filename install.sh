@@ -14,10 +14,17 @@ dpkg --add-architecture i386
 apt-get update
 apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves \
   ccache debhelper equivs dpkg-dev apt-utils gnupg curl git python3 \
-  sbsigntool mokutil openssl rustc rust-src bindgen rustfmt clippy \
+  sbsigntool mokutil openssl rustc rust-src bindgen clang lld llvm rustfmt clippy \
   meson ninja-build gcc-multilib g++-multilib
 apt-get build-dep -y libzstd zlib lz4 openssl
 
+mkdir -p /etc/dkms/framework.conf.d
+install -m 0644 "$REPO_DIR/kernel/llvm-kernel.conf" /etc/dkms/framework.conf.d/llvm-kernel.conf
+if [[ ! -f /etc/dkms/nvidia.conf ]] || grep -q "Installed by kubuntu-native-gaming-toolchain" /etc/dkms/nvidia.conf; then
+  install -m 0644 "$REPO_DIR/kernel/nvidia.conf" /etc/dkms/nvidia.conf
+else
+  echo "Warning: /etc/dkms/nvidia.conf already exists and was not installed by this toolchain; leaving untouched."
+fi
 echo "Initializing local APT signing key & repositories..."
 mkdir -p /var/local/kernel-repo /var/local/native-repo /etc/apt/keyrings /root/apt-repo-key
 chmod 700 /root/apt-repo-key
