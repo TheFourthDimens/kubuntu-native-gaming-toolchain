@@ -16,6 +16,7 @@ Layout:
 - `native-repo/` - Background systemd service triggered by `apt` that rebuilds `libzstd`, `zlib`, `lz4`, and `openssl` (`amd64` + `i386`) with `-march=native -O3` into `/var/local/native-repo`. Includes `native-build-watch` to monitor progress.
 - `proton/` - Takes an installed `proton-cachyos-*` folder in `~/.local/share/Steam/compatibilitytools.d/` and rebuilds `dxvk`, `vkd3d-proton`, and `netborg-afps` low-latency DLLs via `mingw-w64` into `Proton-znver5` (edit `-march=znver5` in `build-proton-znver5` if building for another CPU architecture).
 - `gpu-tuning/` - Systemd oneshot service (`nvidia-power-limit.service`) that sets persistence mode, power limit, clock bounds, and NVML offsets on boot via `/etc/native-toolchain.conf`.
+- `config/` - Default configuration template (`native-toolchain.conf.example`) copied to `/etc/native-toolchain.conf` on initial install.
 
 Before running:
 - Edit `AllowedCPUs` in `native-repo/native-repo-builder.service` to match your CPU cores/threads.
