@@ -176,7 +176,7 @@ if [[ "$VERIFY_ONLY" -eq 1 ]]; then
 fi
 
 # Start from stock Ubuntu config and trim unused drivers with localmodconfig
-STOCK_CFG=$(ls -1 /boot/config-* | grep -v "cachy" | sort -V | tail -n 1)
+STOCK_CFG=$(for c in /boot/config-*; do [[ -f "$c" && "$c" != *cachy* ]] && printf "%s\n" "$c"; done | sort -V | tail -n 1)
 cp "$STOCK_CFG" .config
 (yes "" || true) | make localmodconfig
 
