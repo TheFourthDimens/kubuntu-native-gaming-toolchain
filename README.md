@@ -1,6 +1,9 @@
 kubuntu-native-gaming-toolchain
 =============================
 
+[![ShellCheck](https://github.com/TheFourthDimens/kubuntu-native-gaming-toolchain/actions/workflows/shellcheck.yml/badge.svg?branch=main)](https://github.com/TheFourthDimens/kubuntu-native-gaming-toolchain/actions/workflows/shellcheck.yml)
+[![Semgrep Security Scan](https://github.com/TheFourthDimens/kubuntu-native-gaming-toolchain/actions/workflows/semgrep.yml/badge.svg?branch=main)](https://github.com/TheFourthDimens/kubuntu-native-gaming-toolchain/actions/workflows/semgrep.yml)
+
 Personal scripts and systemd units for running a custom CachyOS/BORE `-march=native` kernel, native `-march=native` core libraries, a custom `Proton-znver5` build (based on `proton-cachyos`), and persistent NVIDIA power/clock settings on Kubuntu.
 
 Disclaimer:
