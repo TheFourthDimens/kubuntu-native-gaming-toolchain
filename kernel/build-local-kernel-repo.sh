@@ -44,8 +44,10 @@ if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1; th
 fi
 if [[ "$CLEAN_BUILD" -eq 1 && "$VERIFY_ONLY" -eq 0 ]]; then
   echo "Clean build requested: purging cached kernel sources, ccache, and build state..."
-  rm -rf "${WORK_DIR:?}/linux-"* "${WORK_DIR:?}/"*.tar* "${WORK_DIR:?}/"*.deb /var/cache/ccache-kernel
-  : > "$STATE_FILE"
+  find "${WORK_DIR:?}" -mindepth 1 -delete 2>/dev/null || true
+  find /var/cache/ccache-kernel -mindepth 1 -delete 2>/dev/null || true
+  rm -f "$STATE_FILE"
+  apt-get clean
 fi
 mkdir -p "$WORK_DIR" "$REPO_DIR"
 chmod 700 "$WORK_DIR"
@@ -176,7 +178,7 @@ if [[ "$VERIFY_ONLY" -eq 1 ]]; then
 fi
 
 # Start from stock Ubuntu config and trim unused drivers with localmodconfig
-STOCK_CFG=$(for c in /boot/config-*; do [[ -f "$c" && "$c" != *cachy* ]] && printf "%s\n" "$c"; done | sort -V | tail -n 1)
+STOCK_CFG=$(for c in /boot/config-*; do [[ -f "$c" && "$c" != *cachy* ]] && printf "%s\n" "$c" || true; done | sort -V | tail -n 1)
 cp "$STOCK_CFG" .config
 (yes "" || true) | make localmodconfig
 
@@ -264,7 +266,7 @@ export CCACHE_BASEDIR="/var/cache/custom-kernel-build"
 export CCACHE_NOHASHDIR=1
 export CCACHE_SLOPPINESS="file_macro,time_macros"
 ccache -M 10G >/dev/null
-PKG_VER="${LATEST_VER//-/\~}+cachy.${PATCH_COMMIT}"
+PKG_VER="${LATEST_VER//-/\~}+cachy.z$(date -u +%Y%m%d.%H%M%S).${PATCH_COMMIT}"
 make -j12 "${MAKE_TOOLCHAIN[@]}" KCFLAGS="-march=native -O3" bindeb-pkg \
   LOCALVERSION="$LOCAL_SUFFIX" \
   KDEB_PKGVERSION="$PKG_VER"
@@ -310,6 +312,7 @@ INNER_EOF
 TMPDIR="$WORK_DIR/meta-build" equivs-build "$META_PKG"
 
 # Publish validated .deb packages and sign apt repository metadata
+rm -f "$REPO_DIR/${IMG_PKG_NAME}"_*.deb "$REPO_DIR/${HDR_PKG_NAME}"_*.deb "$REPO_DIR/${META_PKG}"_*.deb
 cp "$WORK_DIR/$IMAGE_DEB" "$WORK_DIR/$HEADERS_DEB" "$WORK_DIR/meta-build/${META_PKG}"_*.deb "$REPO_DIR/"
 cd "$REPO_DIR"
 # Retain only current + 1 past custom kernel version in /var/local/kernel-repo

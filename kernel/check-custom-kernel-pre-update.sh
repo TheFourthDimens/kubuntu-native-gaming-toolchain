@@ -96,7 +96,7 @@ if [[ -n "$STABLE_ID" && -n "$TESTING_ID" ]]; then
 else
   CHOSEN_ID="${STABLE_ID:-$TESTING_ID}"
   CHOSEN_TRACK="testing"
-  [[ -n "$STABLE_ID" ]] && CHOSEN_TRACK="stable"
+  [[ -n "$STABLE_ID" && "$STABLE_ID" != *"-rc"* ]] && CHOSEN_TRACK="stable"
   echo "New kernel version available (${CHOSEN_ID}, current: ${CURRENT_ID})." >"$USER_TTY"
   read -rp "Build and publish to local apt repo now? [y/N]: " ans <"$USER_TTY" >"$USER_TTY"
   if [[ "${ans,,}" == "y" || "${ans,,}" == "yes" ]]; then
