@@ -43,16 +43,12 @@ KEEP_LIST=$(printf '%s\n' "${VERSIONS[@]: -2}" "$RUNNING_VER" | grep -E 'cachy-z
   echo '};'
 } > "$CONF"
 
-# Point GRUB to the true newest custom kernel when an older -rc kernel would otherwise out-sort it in 10_linux
+# Pin GRUB's top-level default entry to the true newest custom kernel (so 7.4.0 beats 7.4.0-rc7, and 7.5.0-rc1 beats 7.4.0)
 LATEST_CACHY="${VERSIONS[-1]:-}"
 mkdir -p /etc/default/grub.d
-if [[ -n "$LATEST_CACHY" ]] && printf '%s\n' "${VERSIONS[@]}" | grep -q -- '-rc'; then
-  DISTRO_NAME="Ubuntu"
-  if [[ -r /etc/os-release ]]; then
-    DISTRO_NAME=$(. /etc/os-release && echo "${NAME:-Ubuntu}")
-  fi
+if [[ -n "$LATEST_CACHY" && -f "/boot/vmlinuz-${LATEST_CACHY}" ]]; then
   cat > "$GRUB_DROPIN" << GRUB_EOF
-GRUB_DEFAULT="Advanced options for ${DISTRO_NAME}>${DISTRO_NAME}, with Linux ${LATEST_CACHY}"
+GRUB_TOP_LEVEL="/boot/vmlinuz-${LATEST_CACHY}"
 GRUB_EOF
 else
   rm -f "$GRUB_DROPIN"
