@@ -50,6 +50,9 @@ print(next(iter(matches), ''))
 " 2>/dev/null || true)
 
   [[ -n "$latest" ]] || return 1
+  if [[ "$dir" == "testing" && "$latest" != *"-rc"* ]]; then
+    return 1
+  fi
   if [[ "$latest" == *"-rc"* ]] && [[ "$target_ver" != "$latest" ]]; then
     return 1
   fi
@@ -64,14 +67,14 @@ TESTING_ID=$(resolve_track "testing" || true)
 
 if [[ -n "$STABLE_ID" ]]; then
   STABLE_VER="${STABLE_ID%%+*}"
-  if [[ "$STABLE_ID" == "$CURRENT_ID" ]] || [[ "$(printf '%s\n%s\n' "$CURRENT_VER" "$STABLE_VER" | sort -V | tail -n 1)" == "$CURRENT_VER" && "$STABLE_VER" != "$CURRENT_VER" ]]; then
+  if [[ "$STABLE_ID" == "$CURRENT_ID" ]] || { [[ "$CURRENT_VER" != "none" ]] && dpkg --compare-versions "${CURRENT_VER//-rc/~rc}" gt "${STABLE_VER//-rc/~rc}"; }; then
     STABLE_ID=""
   fi
 fi
 
 if [[ -n "$TESTING_ID" ]]; then
   TESTING_VER="${TESTING_ID%%+*}"
-  if [[ "$TESTING_ID" == "$CURRENT_ID" ]] || [[ "$(printf '%s\n%s\n' "$CURRENT_VER" "$TESTING_VER" | sort -V | tail -n 1)" == "$CURRENT_VER" && "$TESTING_VER" != "$CURRENT_VER" ]]; then
+  if [[ "$TESTING_ID" == "$CURRENT_ID" ]] || { [[ "$CURRENT_VER" != "none" ]] && dpkg --compare-versions "${CURRENT_VER//-rc/~rc}" gt "${TESTING_VER//-rc/~rc}"; }; then
     TESTING_ID=""
   fi
 fi
