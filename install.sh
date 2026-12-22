@@ -79,6 +79,8 @@ install -m 700 "$REPO_DIR/kernel/build-local-kernel-repo.sh" /usr/local/sbin/
 install -m 755 "$REPO_DIR/kernel/check-custom-kernel-pre-update.sh" /usr/local/sbin/
 install -m 644 "$REPO_DIR/kernel/99custom-kernel-check" /etc/apt/apt.conf.d/
 install -m 755 "$REPO_DIR/kernel/zz-autoremove-custom-znver5" /etc/kernel/postinst.d/
+mkdir -p /etc/kernel/postrm.d
+ln -sf /etc/kernel/postinst.d/zz-autoremove-custom-znver5 /etc/kernel/postrm.d/zz-autoremove-custom-znver5
 install -m 755 "$REPO_DIR/kernel/zz-sign-custom-kernel" /etc/kernel/postinst.d/
 
 install -m 755 "$REPO_DIR/native-repo/build-native-repo.sh" /usr/local/sbin/

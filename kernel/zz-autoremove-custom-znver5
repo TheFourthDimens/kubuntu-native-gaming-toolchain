@@ -2,18 +2,38 @@
 set -euo pipefail
 
 CONF="/etc/apt/apt.conf.d/01autoremove-custom-znver5"
+GRUB_DROPIN="/etc/default/grub.d/99-cachy-default-kernel.cfg"
 RUNNING_VER="$(uname -r)"
 apt-mark auto 'linux-image-*-cachy-znver5' 'linux-headers-*-cachy-znver5' >/dev/null 2>&1 || true
 
-# Collect all installed custom znver5 kernel versions sorted oldest -> newest
+# Collect all installed custom znver5 kernel versions sorted oldest -> newest using Debian version semantics (~rc < .0)
 mapfile -t VERSIONS < <(dpkg-query -W -f='${Package}\n' 'linux-image-*-cachy-znver5' 2>/dev/null \
   | sed 's/^linux-image-//' \
-  | sort -V)
+  | python3 -c "
+import sys, subprocess
+from functools import cmp_to_key
+def cmp_ver(a, b):
+    da, db = a.replace('-rc', '~rc'), b.replace('-rc', '~rc')
+    if da == db: return 0
+    return -1 if subprocess.call(['dpkg', '--compare-versions', da, 'lt', db]) == 0 else 1
+vers = [l.strip() for l in sys.stdin if l.strip()]
+for v in sorted(vers, key=cmp_to_key(cmp_ver)):
+    print(v)
+")
 
 # Keep the 2 newest versions plus whatever version is currently booted
-KEEP_LIST=$(printf '%s\n' "${VERSIONS[@]: -2}" "$RUNNING_VER" | grep -E 'cachy-znver5$' | sort -Vu || true)
+KEEP_LIST=$(printf '%s\n' "${VERSIONS[@]: -2}" "$RUNNING_VER" | grep -E 'cachy-znver5$' | sort -u || true)
 
 {
+  echo '#clear APT::VersionedKernelPackages;'
+  echo 'APT::VersionedKernelPackages {'
+  echo '  "linux-image-[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+-.*";'
+  echo '  "linux-headers-[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+-.*";'
+  echo '  "kfreebsd-.*";'
+  echo '  "gnumach-.*";'
+  echo '  ".*-modules";'
+  echo '  ".*-kernel";'
+  echo '};'
   echo 'APT::NeverAutoRemove {'
   for v in $KEEP_LIST; do
     esc="${v//./\\.}"
@@ -22,3 +42,18 @@ KEEP_LIST=$(printf '%s\n' "${VERSIONS[@]: -2}" "$RUNNING_VER" | grep -E 'cachy-z
   done
   echo '};'
 } > "$CONF"
+
+# Point GRUB to the true newest custom kernel when an older -rc kernel would otherwise out-sort it in 10_linux
+LATEST_CACHY="${VERSIONS[-1]:-}"
+mkdir -p /etc/default/grub.d
+if [[ -n "$LATEST_CACHY" ]] && printf '%s\n' "${VERSIONS[@]}" | grep -q -- '-rc'; then
+  DISTRO_NAME="Ubuntu"
+  if [[ -r /etc/os-release ]]; then
+    DISTRO_NAME=$(. /etc/os-release && echo "${NAME:-Ubuntu}")
+  fi
+  cat > "$GRUB_DROPIN" << GRUB_EOF
+GRUB_DEFAULT="Advanced options for ${DISTRO_NAME}>${DISTRO_NAME}, with Linux ${LATEST_CACHY}"
+GRUB_EOF
+else
+  rm -f "$GRUB_DROPIN"
+fi

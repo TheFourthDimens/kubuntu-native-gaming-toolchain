@@ -20,7 +20,9 @@ rm -f /usr/local/sbin/build-local-kernel-repo.sh \
       /etc/apt/apt.conf.d/99custom-kernel-check \
       /etc/apt/apt.conf.d/01autoremove-custom-znver5 \
       /etc/apt/apt.conf.d/99-native-repo-builder \
+      /etc/default/grub.d/99-cachy-default-kernel.cfg \
       /etc/kernel/postinst.d/zz-autoremove-custom-znver5 \
+      /etc/kernel/postrm.d/zz-autoremove-custom-znver5 \
       /etc/kernel/postinst.d/zz-sign-custom-kernel \
       /etc/systemd/system/nvidia-power-limit.service \
       /etc/systemd/system/native-repo-builder.service \
