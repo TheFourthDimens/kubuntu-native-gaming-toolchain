@@ -297,7 +297,7 @@ rm -rf "$TEST_ROOT"
 # Build tracking metapackage so 'apt upgrade' transitions across kernel versions automatically
 mkdir -p "$WORK_DIR/meta-build" && cd "$WORK_DIR/meta-build"
 cat > "$META_PKG" << INNER_EOF
-Section: kernel
+Section: metapackages
 Priority: optional
 Standards-Version: 4.6.2
 
